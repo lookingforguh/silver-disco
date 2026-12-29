@@ -21,9 +21,10 @@ jobs:
           sed -i 's/canvas.drawText(lines, rect.centerX(), rect.centerY() - 5f, paint)/canvas.drawText(lines[0], rect.centerX(), rect.centerY() - 5f, paint)/g' app/src/main/java/com/animetd/game/GameView.kt
           sed -i 's/canvas.drawText(lines, rect.centerX(), rect.centerY() + 28f, paint)/canvas.drawText(lines[1], rect.centerX(), rect.centerY() + 28f, paint)/g' app/src/main/java/com/animetd/game/GameView.kt
 
-          cat << 'EOF' > app/src/main/AndroidManifest.xml
+          NS="http://android.com""/apk/res/android"
+          cat << EOF > app/src/main/AndroidManifest.xml
           <?xml version="1.0" encoding="utf-8"?>
-          <manifest xmlns:android="http://android.com">
+          <manifest xmlns:android="$NS">
               <application
                   android:allowBackup="true"
                   android:label="Anime Defenders TD"
