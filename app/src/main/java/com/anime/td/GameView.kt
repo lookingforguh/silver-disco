@@ -18,7 +18,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
     private var isPlaying = false
     private val paint = Paint()
     private val pixelPaint = Paint().apply {
-        isFilterBitmap = false // Mantém os pixels quadradinhos e nítidos!
+        isFilterBitmap = false
         isAntiAlias = false
     }
 
@@ -206,7 +206,6 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                 ScreenTab.BANNER -> drawBannerScreen(canvas)
             }
 
-            // Partículas quadradas estilo Pixel Art
             paint.style = Paint.Style.FILL
             for (p in particles) {
                 paint.color = p.color
@@ -254,7 +253,6 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
         paint.color = Color.parseColor("#38BDF8")
         canvas.drawText("Fogos 2027: ${player.fireworkTokens}   Shards: ${player.evoShards}   Tokens: ${player.traitTokens}", 380f, 80f, paint)
 
-        // Botão de Código Grátis estilo Roblox
         drawPixelButton(canvas, codeBtnRect, if (player.codeRedeemed) "CODE OK" else "CODE: 2027", Color.parseColor("#059669"), false)
         drawPixelButton(canvas, tabBattleRect, "BATALHA", Color.parseColor("#2563EB"), currentTab == ScreenTab.BATTLE)
         drawPixelButton(canvas, tabUnitsRect, "HERÓIS", Color.parseColor("#2563EB"), currentTab == ScreenTab.UNITS)
@@ -262,56 +260,10 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
     }
 
     private fun drawPixelButton(canvas: Canvas, rect: RectF, label: String, color: Int, active: Boolean) {
-}
-}
-showToast("${sel.unit.skillName.uppercase()}! Acertou $hitCount inimigos!")
-} else {
-showToast("Habilidade recarregando (${sel.skillCooldown.toInt()}s)!")
-}
-return true
-}
-}
-if (y > height - 120f) {
-val visible = player.inventory.takeLast(4)
-val startIdx = (player.inventory.size - visible.size).coerceAtLeast(0)
-val slot = ((x - 20f) / 215f).toInt()
-if (slot in visible.indices) {
-selectedUnitIndex = startIdx + slot
-selectedPlacedTower = null
-}
-return true
-}
-if (y > 108f && y < height - 125f) {
-val existing = towers.firstOrNull { hypot(it.x - x, it.y - y) < 48f }
-if (existing != null) {
-selectedPlacedTower = existing
-showToast("Selecionado: ${existing.unit.name} (Lv.${existing.matchLevel})")
-} else if (player.gold >= 200) {
-val u = player.inventory[selectedUnitIndex]
-player.gold -= 200
-val placed = PlacedTower(u, x, y)
-towers.add(placed)
-selectedPlacedTower = placed
-spawnExplosion(x, y, u.rarity.color, 14)
-} else {
-showToast("Precisa de 200 Ouro para colocar um herói!")
-}
-}
-}
-ScreenTab.UNITS -> {
-val unit = player.inventory[selectedUnitIndex]
-if (x < width * 0.48f && y > 190f) {
-val visible = player.inventory.takeLast(5)
-val startIdx = (player.inventory.size - visible.size).coerceAtLeast(0)
-val idx = ((y - 190f) / 95f).toInt()
-if (idx in visible.indices) selectedUnitIndex = startIdx + idx
-} else if (actionBtn1.contains(x, y)) {
-if (unit.evolve(player)) {
-spawnExplosion(width * 0.74f, 235f, Color.YELLOW, 28)
-showToast("EVOLUIU PARA ${unit.name.uppercase()}!")
-} else {
-showToast("Sem Ouro/Shards ou já na forma máxima!")
-}
+        paint.style = Paint.Style.FILL
+        paint.color = if (active) color else Color.parseColor("#1F2937")
+        canvas.drawRect(rect, paint)
+        paint.style = Paint.Style.STROKE
 } else if (actionBtn2.contains(x, y)) {
 if (unit.rerollTrait(player)) {
 spawnExplosion(width * 0.74f, 235f, unit.trait.color, 22)
