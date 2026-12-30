@@ -5,32 +5,50 @@ import android.graphics.*
 import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
+import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.sin
 import kotlin.random.Random
+
+enum class ScreenTab { BATTLE, UNITS, BANNER }
 
 class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback, Runnable {
 
     private var thread: Thread? = null
     private var isPlaying = false
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val paint = Paint()
+    private val pixelPaint = Paint().apply {
+        isFilterBitmap = false // Mantém os pixels quadradinhos e nítidos!
+        isAntiAlias = false
+    }
 
     private val player = PlayerData()
     private val towers = mutableListOf<PlacedTower>()
     private val enemies = mutableListOf<Enemy>()
     private val waypoints = mutableListOf<PointF>()
-    private val fireworksBg = mutableListOf<Triple<Float, Float, Int>>()
+    private val particles = mutableListOf<Particle>()
+    private val floatingTexts = mutableListOf<FloatingText>()
+    private val sakuraTrees = mutableListOf<PointF>()
 
+    private var currentTab = ScreenTab.BATTLE
     private var selectedUnitIndex = 0
+    private var selectedPlacedTower: PlacedTower? = null
+    private var lastSummonedList: List<AnimeUnit> = emptyList()
+
     private var wave = 1
-    private var enemiesToSpawn = 5
+    private var enemiesToSpawn = 6
     private var spawnTimer = 0.0
     private var lastFrameTime = System.nanoTime()
-    private var statusMessage = "Toque no mapa para posicionar (200 Ouro)"
+    private var toastText = "Toque no mapa para colocar um herói! (200 Ouro)"
+    private var toastTimer = 4.5f
 
-    private val btnNextUnitRect = RectF()
-    private val btnEvolveRect = RectF()
-    private val btnTraitRect = RectF()
-    private val btnSummonRect = RectF()
+    private val tabBattleRect = RectF()
+    private val tabUnitsRect = RectF()
+    private val tabBannerRect = RectF()
+    private val codeBtnRect = RectF()
+
+    private val actionBtn1 = RectF()
+    private val actionBtn2 = RectF()
 
     init {
         holder.addCallback(this)
@@ -41,27 +59,23 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
         val h = height.toFloat()
 
         waypoints.clear()
-        waypoints.add(PointF(0f, h * 0.35f))
-        waypoints.add(PointF(w * 0.3f, h * 0.35f))
-        waypoints.add(PointF(w * 0.3f, h * 0.72f))
-        waypoints.add(PointF(w * 0.7f, h * 0.72f))
-        waypoints.add(PointF(w * 0.7f, h * 0.35f))
-        waypoints.add(PointF(w, h * 0.35f))
+        waypoints.add(PointF(0f, h * 0.32f))
+        waypoints.add(PointF(w * 0.28f, h * 0.32f))
+        waypoints.add(PointF(w * 0.28f, h * 0.72f))
+        waypoints.add(PointF(w * 0.72f, h * 0.72f))
+        waypoints.add(PointF(w * 0.72f, h * 0.32f))
+        waypoints.add(PointF(w, h * 0.32f))
 
-        // Brilhos de fogos no fundo do mapa
-        fireworksBg.clear()
-        val colors = listOf(Color.YELLOW, Color.CYAN, Color.MAGENTA, Color.GREEN)
-        repeat(25) {
-            fireworksBg.add(Triple(Random.nextFloat() * w, Random.nextFloat() * h, colors.random()))
-        }
+        sakuraTrees.clear()
+        sakuraTrees.add(PointF(w * 0.12f, h * 0.56f))
+        sakuraTrees.add(PointF(w * 0.50f, h * 0.45f))
+        sakuraTrees.add(PointF(w * 0.86f, h * 0.58f))
 
-        val btnW = w / 4.4f
-        val btnTop = h - 125f
-        val btnBot = h - 20f
-        btnNextUnitRect.set(20f, btnTop, 20f + btnW, btnBot)
-        btnEvolveRect.set(40f + btnW, btnTop, 40f + btnW * 2, btnBot)
-        btnTraitRect.set(60f + btnW * 2, btnTop, 60f + btnW * 3, btnBot)
-        btnSummonRect.set(80f + btnW * 3, btnTop, w - 20f, btnBot)
+        val tabW = 175f
+        tabBattleRect.set(w - tabW * 3 - 55f, 18f, w - tabW * 2 - 42f, 86f)
+        tabUnitsRect.set(w - tabW * 2 - 32f, 18f, w - tabW - 19f, 86f)
+        tabBannerRect.set(w - tabW - 9f, 18f, w - 12f, 86f)
+        codeBtnRect.set(tabBattleRect.left - 170f, 18f, tabBattleRect.left - 12f, 86f)
 
         isPlaying = true
         thread = Thread(this)
@@ -77,35 +91,68 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
     override fun run() {
         while (isPlaying) {
             val now = System.nanoTime()
-            val dt = (now - lastFrameTime) / 1_000_000_000.0
+            val dt = ((now - lastFrameTime) / 1_000_000_000.0).coerceAtMost(0.05)
             lastFrameTime = now
 
-            update(dt)
-            drawGame()
+            update(dt.toFloat())
+            drawScreen()
         }
     }
 
-    private fun update(dt: Double) {
+    private fun showToast(msg: String) {
+        toastText = msg
+        toastTimer = 3.5f
+    }
+
+    private fun spawnExplosion(x: Float, y: Float, color: Int, count: Int = 14) {
+        repeat(count) {
+            val angle = Random.nextDouble(0.0, Math.PI * 2)
+            val spd = Random.nextFloat() * 230f + 60f
+            particles.add(Particle(x, y, (cos(angle) * spd).toFloat(), (sin(angle) * spd).toFloat(), color, 1f))
+        }
+    }
+
+    private fun update(dt: Float) {
+        if (toastTimer > 0) toastTimer -= dt
+
+        val pIter = particles.iterator()
+        while (pIter.hasNext()) {
+            val p = pIter.next()
+            p.x += p.vx * dt
+            p.y += p.vy * dt
+            p.life -= dt * 1.8f
+            if (p.life <= 0) pIter.remove()
+        }
+
+        val tIter = floatingTexts.iterator()
+        while (tIter.hasNext()) {
+            val ft = tIter.next()
+            ft.y -= 55f * dt
+            ft.life -= dt * 1.3f
+            if (ft.life <= 0) tIter.remove()
+        }
+
         if (enemiesToSpawn > 0) {
             spawnTimer -= dt
             if (spawnTimer <= 0) {
                 val isBoss = (enemiesToSpawn == 1 && wave % 5 == 0)
-                val hp = (110.0 * Math.pow(1.35, wave.toDouble())) * (if (isBoss) 5.5 else 1.0)
-                enemies.add(Enemy(waypoints[0].x, waypoints[0].y, hp, hp, if (isBoss) 75f else 125f, 1, isBoss))
+                val hp = (120.0 * Math.pow(1.38, wave.toDouble())) * (if (isBoss) 6.0 else 1.0)
+                enemies.add(Enemy(waypoints[0].x, waypoints[0].y, hp, hp, if (isBoss) 80f else 130f, 1, isBoss))
                 enemiesToSpawn--
-                spawnTimer = 1.0
+                spawnTimer = 0.95
             }
         } else if (enemies.isEmpty()) {
-            player.claimWaveReward(wave, isNewYearEventMap = true)
-            statusMessage = "Wave $wave vencida! Ganhou Ouro, Gemas e Fogos!"
+            player.claimWaveReward(wave)
+            showToast("WAVE $wave CONCLUÍDA! +Ouro, +Gemas e +${wave * 60} Fogos 2027!")
             wave++
-            enemiesToSpawn = 5 + wave
+            enemiesToSpawn = 6 + wave
         }
 
         val enemyIter = enemies.iterator()
         while (enemyIter.hasNext()) {
             val e = enemyIter.next()
             if (e.pathIndex >= waypoints.size) {
+                player.baseHp = (player.baseHp - (if (e.isBoss) 25 else 5)).coerceAtLeast(0)
                 enemyIter.remove()
                 continue
             }
@@ -113,162 +160,187 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
             val dx = target.x - e.x
             val dy = target.y - e.y
             val dist = hypot(dx, dy)
-            if (dist < 10f) {
+            if (dist < 12f) {
                 e.pathIndex++
             } else {
-                e.x += (dx / dist) * e.speed * dt.toFloat()
-                e.y += (dy / dist) * e.speed * dt.toFloat()
+                e.x += (dx / dist) * e.speed * dt
+                e.y += (dy / dist) * e.speed * dt
             }
         }
 
         for (t in towers) {
+            if (t.attackAnimTimer > 0) t.attackAnimTimer -= dt
+            if (t.skillCooldown > 0) t.skillCooldown -= dt
             if (t.cooldown > 0) t.cooldown -= dt
             if (t.cooldown <= 0) {
                 val target = enemies.firstOrNull { hypot(it.x - t.x, it.y - t.y) <= t.unit.range }
                 if (target != null) {
-                    target.hp -= t.unit.damage
+                    val dmg = t.currentDmg
+                    target.hp -= dmg
                     t.cooldown = t.unit.spa
+                    t.attackAnimTimer = 0.22f
+                    t.lastTargetX = target.x
+                    t.lastTargetY = target.y
+
+                    spawnExplosion(target.x, target.y, t.unit.rarity.color, 7)
+                    floatingTexts.add(FloatingText(target.x, target.y - 30f, "-${dmg.toInt()}", t.unit.rarity.color))
+
                     if (target.hp <= 0) {
+                        spawnExplosion(target.x, target.y, Color.YELLOW, 18)
                         enemies.remove(target)
-                        player.gold += if (target.isBoss) 180 else 25
+                        player.gold += if (target.isBoss) 240 else 30
                     }
                 }
             }
         }
     }
 
-    private fun drawGame() {
+    private fun drawScreen() {
         val canvas = holder.lockCanvas() ?: return
         try {
-            canvas.drawColor(Color.parseColor("#0A0E17"))
+            canvas.drawColor(Color.parseColor("#0D1321"))
 
-            // Partículas de Ano Novo
+            when (currentTab) {
+                ScreenTab.BATTLE -> drawBattleMap(canvas)
+                ScreenTab.UNITS -> drawUnitsScreen(canvas)
+                ScreenTab.BANNER -> drawBannerScreen(canvas)
+            }
+
+            // Partículas quadradas estilo Pixel Art
             paint.style = Paint.Style.FILL
-            for ((fx, fy, fColor) in fireworksBg) {
-                paint.color = fColor
-                paint.alpha = 90
-                canvas.drawCircle(fx, fy, 4f, paint)
+            for (p in particles) {
+                paint.color = p.color
+                paint.alpha = (p.life * 255).toInt().coerceIn(0, 255)
+                val sz = 8f * p.life
+                canvas.drawRect(p.x - sz, p.y - sz, p.x + sz, p.y + sz, paint)
             }
             paint.alpha = 255
 
-            // Caminho 2D
-            paint.color = Color.parseColor("#1F2937")
-            paint.strokeWidth = 65f
-            paint.style = Paint.Style.STROKE
-            val path = Path()
-            if (waypoints.isNotEmpty()) {
-                path.moveTo(waypoints[0].x, waypoints[0].y)
-                for (i in 1 until waypoints.size) path.lineTo(waypoints[i].x, waypoints[i].y)
-            }
-            canvas.drawPath(path, paint)
+            drawTopBar(canvas)
 
-            // Torres
-            paint.style = Paint.Style.FILL
-            for (t in towers) {
-                paint.color = Color.argb(28, 255, 255, 255)
-                canvas.drawCircle(t.x, t.y, t.unit.range, paint)
-
-                if (t.unit.evoStage > 0) {
-                    paint.color = if (t.unit.evoStage == 2) Color.CYAN else Color.YELLOW
-                    canvas.drawCircle(t.x, t.y, 38f + (t.unit.evoStage * 6), paint)
-                }
-
-                paint.color = t.unit.rarity.color
-                canvas.drawCircle(t.x, t.y, 30f, paint)
-
+            if (toastTimer > 0) {
+                paint.color = Color.argb(230, 15, 23, 42)
+                val tw = paint.measureText(toastText)
+                canvas.drawRect(width / 2f - tw / 2f - 25f, 114f, width / 2f + tw / 2f + 25f, 160f, paint)
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = 3f
+                paint.color = Color.parseColor("#38BDF8")
+                canvas.drawRect(width / 2f - tw / 2f - 25f, 114f, width / 2f + tw / 2f + 25f, 160f, paint)
+                paint.style = Paint.Style.FILL
                 paint.color = Color.WHITE
-                paint.textSize = 23f
-                canvas.drawText("${t.unit.name} [PWR ${t.unit.power}]", t.x - 75f, t.y - 45f, paint)
+                paint.textSize = 25f
+                canvas.drawText(toastText, width / 2f - tw / 2f, 145f, paint)
             }
-
-            // Inimigos
-            for (e in enemies) {
-                paint.color = if (e.isBoss) Color.MAGENTA else Color.RED
-                val radius = if (e.isBoss) 38f else 22f
-                canvas.drawCircle(e.x, e.y, radius, paint)
-
-                paint.color = Color.GREEN
-                val hpRatio = (e.hp / e.maxHp).toFloat().coerceIn(0f, 1f)
-                canvas.drawRect(e.x - 30f, e.y - radius - 15f, e.x - 30f + (60f * hpRatio), e.y - radius - 7f, paint)
-            }
-
-            // HUD Superior
-            paint.color = Color.parseColor("#111827")
-            canvas.drawRect(0f, 0f, width.toFloat(), 110f, paint)
-
-            paint.color = Color.WHITE
-            paint.textSize = 28f
-            canvas.drawText(
-                "Wave: $wave | Ouro: ${player.gold} | Gemas: ${player.gems} | Fogos 2027: ${player.fireworkTokens} | Shards: ${player.evoShards} | Tokens: ${player.traitTokens}",
-                25f, 44f, paint
-            )
-
-            val currentUnit = player.inventory[selectedUnitIndex]
-            paint.color = currentUnit.rarity.color
-            canvas.drawText(
-                "Selecionado: ${currentUnit.name} | PWR: ${currentUnit.power} | Traço: ${currentUnit.trait.title} | $statusMessage",
-                25f, 88f, paint
-            )
-
-            // Botões
-            drawButton(canvas, btnNextUnitRect, "Trocar (${selectedUnitIndex + 1}/${player.inventory.size})", Color.parseColor("#374151"))
-            drawButton(canvas, btnEvolveRect, "Evoluir (${currentUnit.getEvoCost().first}G/${currentUnit.getEvoCost().second}S)", Color.parseColor("#D97706"))
-            drawButton(canvas, btnTraitRect, "Roletar Traço (1 Token)", Color.parseColor("#7C3AED"))
-            drawButton(canvas, btnSummonRect, "Banner 2027 (150 Fogos)", Color.parseColor("#0891B2"))
-
         } finally {
             holder.unlockCanvasAndPost(canvas)
         }
     }
 
-    private fun drawButton(canvas: Canvas, rect: RectF, text: String, bgColor: Int) {
-        paint.color = bgColor
-        canvas.drawRoundRect(rect, 16f, 16f, paint)
+    private fun drawTopBar(canvas: Canvas) {
+        paint.style = Paint.Style.FILL
+        paint.color = Color.parseColor("#111827")
+        canvas.drawRect(0f, 0f, width.toFloat(), 104f, paint)
+
+        paint.color = Color.parseColor("#F59E0B")
+        canvas.drawRect(0f, 100f, width.toFloat(), 104f, paint)
+
         paint.color = Color.WHITE
-        paint.textSize = 24f
-        canvas.drawText(text, rect.left + 16f, rect.centerY() + 8f, paint)
+        paint.textSize = 25f
+        canvas.drawText("WAVE $wave  |  BASE: ${player.baseHp}%", 20f, 40f, paint)
+
+        paint.color = Color.parseColor("#FACC15")
+        canvas.drawText("Ouro: ${player.gold}   Gemas: ${player.gems}", 20f, 80f, paint)
+
+        paint.color = Color.parseColor("#38BDF8")
+        canvas.drawText("Fogos 2027: ${player.fireworkTokens}   Shards: ${player.evoShards}   Tokens: ${player.traitTokens}", 380f, 80f, paint)
+
+        // Botão de Código Grátis estilo Roblox
+        drawPixelButton(canvas, codeBtnRect, if (player.codeRedeemed) "CODE OK" else "CODE: 2027", Color.parseColor("#059669"), false)
+        drawPixelButton(canvas, tabBattleRect, "BATALHA", Color.parseColor("#2563EB"), currentTab == ScreenTab.BATTLE)
+        drawPixelButton(canvas, tabUnitsRect, "HERÓIS", Color.parseColor("#2563EB"), currentTab == ScreenTab.UNITS)
+        drawPixelButton(canvas, tabBannerRect, "BANNER 2027", Color.parseColor("#E11D48"), currentTab == ScreenTab.BANNER)
     }
 
-    override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (event.action == MotionEvent.ACTION_DOWN) {
-            val x = event.x
-            val y = event.y
-            val currentUnit = player.inventory[selectedUnitIndex]
-
-            when {
-                btnNextUnitRect.contains(x, y) -> {
-                    selectedUnitIndex = (selectedUnitIndex + 1) % player.inventory.size
-                }
-                btnEvolveRect.contains(x, y) -> {
-                    if (currentUnit.evolve(player)) {
-                        statusMessage = "EVOLUIU! Novo Power: ${currentUnit.power}!"
-                    } else {
-                        statusMessage = "Precisa de mais Ouro/Shards ou já é ULTRA!"
-                    }
-                }
-                btnTraitRect.contains(x, y) -> {
-                    if (currentUnit.rerollTrait(player)) {
-                        statusMessage = "Novo Traço: ${currentUnit.trait.title} (PWR ${currentUnit.power})"
-                    } else {
-                        statusMessage = "Sem Trait Tokens!"
-                    }
-                }
-                btnSummonRect.contains(x, y) -> {
-                    val summoned = EventManager.summonNewYear(player)
-                    if (summoned != null) {
-                        selectedUnitIndex = player.inventory.lastIndex
-statusMessage = "INVOCOU: ${summoned.name} (${summoned.rarity.title})!"
+    private fun drawPixelButton(canvas: Canvas, rect: RectF, label: String, color: Int, active: Boolean) {
+}
+}
+showToast("${sel.unit.skillName.uppercase()}! Acertou $hitCount inimigos!")
 } else {
-statusMessage = "Precisa de 150 Fogos 2027!"
+showToast("Habilidade recarregando (${sel.skillCooldown.toInt()}s)!")
+}
+return true
 }
 }
-y > 120f && y < height - 145f -> {
-if (player.gold >= 200) {
+if (y > height - 120f) {
+val visible = player.inventory.takeLast(4)
+val startIdx = (player.inventory.size - visible.size).coerceAtLeast(0)
+val slot = ((x - 20f) / 215f).toInt()
+if (slot in visible.indices) {
+selectedUnitIndex = startIdx + slot
+selectedPlacedTower = null
+}
+return true
+}
+if (y > 108f && y < height - 125f) {
+val existing = towers.firstOrNull { hypot(it.x - x, it.y - y) < 48f }
+if (existing != null) {
+selectedPlacedTower = existing
+showToast("Selecionado: ${existing.unit.name} (Lv.${existing.matchLevel})")
+} else if (player.gold >= 200) {
+val u = player.inventory[selectedUnitIndex]
 player.gold -= 200
-towers.add(PlacedTower(currentUnit, x, y))
-statusMessage = "${currentUnit.name} posicionado!"
+val placed = PlacedTower(u, x, y)
+towers.add(placed)
+selectedPlacedTower = placed
+spawnExplosion(x, y, u.rarity.color, 14)
 } else {
-statusMessage = "Precisa de 200 Ouro para posicionar!"
+showToast("Precisa de 200 Ouro para colocar um herói!")
+}
+}
+}
+ScreenTab.UNITS -> {
+val unit = player.inventory[selectedUnitIndex]
+if (x < width * 0.48f && y > 190f) {
+val visible = player.inventory.takeLast(5)
+val startIdx = (player.inventory.size - visible.size).coerceAtLeast(0)
+val idx = ((y - 190f) / 95f).toInt()
+if (idx in visible.indices) selectedUnitIndex = startIdx + idx
+} else if (actionBtn1.contains(x, y)) {
+if (unit.evolve(player)) {
+spawnExplosion(width * 0.74f, 235f, Color.YELLOW, 28)
+showToast("EVOLUIU PARA ${unit.name.uppercase()}!")
+} else {
+showToast("Sem Ouro/Shards ou já na forma máxima!")
+}
+} else if (actionBtn2.contains(x, y)) {
+if (unit.rerollTrait(player)) {
+spawnExplosion(width * 0.74f, 235f, unit.trait.color, 22)
+showToast("Novo Traço: ${unit.trait.title}!")
+} else {
+showToast("Sem Trait Tokens!")
+}
+}
+}
+ScreenTab.BANNER -> {
+if (actionBtn1.contains(x, y)) {
+val res = EventManager.summonOne(player)
+if (res != null) {
+lastSummonedList = listOf(res)
+selectedUnitIndex = player.inventory.lastIndex
+spawnExplosion(width / 2f, 350f, res.rarity.color, 35)
+showToast("INVOCOU: ${res.name} (${res.rarity.title})!")
+} else {
+showToast("Precisa de 150 Fogos 2027!")
+}
+} else if (actionBtn2.contains(x, y)) {
+val resList = EventManager.summonFive(player)
+if (resList != null) {
+lastSummonedList = resList
+selectedUnitIndex = player.inventory.lastIndex
+spawnExplosion(width / 2f, 350f, Color.CYAN, 55)
+showToast("MULTI 5x CONCLUÍDO!")
+} else {
+showToast("Precisa de 700 Fogos 2027!")
 }
 }
 }
