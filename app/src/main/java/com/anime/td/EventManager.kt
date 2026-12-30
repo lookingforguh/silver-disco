@@ -3,27 +3,36 @@ package com.anime.td
 import kotlin.random.Random
 
 object EventManager {
-    const val SUMMON_COST = 150
+    const val SINGLE_COST = 150
+    const val MULTI_COST = 700
 
-    private val newYearUnits = listOf(
-        AnimeUnit("ny_1", "Ninja dos Fogos", Rarity.EPIC, 80.0, 0.85, 195f, isEvent = true),
-        AnimeUnit("ny_2", "Mago Astral 2027", Rarity.LEGENDARY, 195.0, 1.15, 245f, isEvent = true),
-        AnimeUnit("ny_3", "Imperador do Tempo", Rarity.LIMITED_NY, 580.0, 0.95, 310f, isEvent = true)
+    private val eventPool = listOf(
+        AnimeUnit("ny_1", "Naruto", HeroId.NARUTO, Rarity.EPIC, "Rasenshuriken", 95.0, 0.85, 210f),
+        AnimeUnit("ny_2", "Luffy", HeroId.LUFFY, Rarity.LEGENDARY, "Gomu Gomu Gatling", 210.0, 1.05, 240f),
+        AnimeUnit("ny_3", "Goku", HeroId.GOKU, Rarity.MYTHIC, "Super Kamehameha", 420.0, 0.95, 285f),
+        AnimeUnit("ny_4", "Gojo Satoru [Ano Novo]", HeroId.GOJO_NY, Rarity.LIMITED_NY, "Expansão: Vazio Roxo", 780.0, 0.85, 340f)
     )
 
-    fun summonNewYear(player: PlayerData): AnimeUnit? {
-        if (player.fireworkTokens < SUMMON_COST) return null
-        player.fireworkTokens -= SUMMON_COST
-
-        val roll = Random.nextDouble(0.0, 100.0)
-        val picked = when {
-            roll <= 3.0 -> newYearUnits[2]  // 3% Limitado 2027
-            roll <= 22.0 -> newYearUnits[1] // 19% Lendário
-            else -> newYearUnits[0]         // 78% Épico
+    fun summonOne(player: PlayerData, free: Boolean = false): AnimeUnit? {
+        if (!free) {
+            if (player.fireworkTokens < SINGLE_COST) return null
+            player.fireworkTokens -= SINGLE_COST
         }
+        val roll = Random.nextDouble(0.0, 100.0)
+        val template = when {
+            roll <= 5.0 -> eventPool[3]  // 5% Gojo Limitado Ano Novo 2027!
+            roll <= 18.0 -> eventPool[2] // 13% Goku Mítico!
+            roll <= 45.0 -> eventPool[1] // 27% Luffy Lendário!
+            else -> eventPool[0]         // 55% Naruto Épico!
+        }
+        val copy = template.copy(id = "unit_${System.currentTimeMillis()}_${Random.nextInt(9999)}")
+        player.inventory.add(copy)
+        return copy
+    }
 
-        val newUnit = picked.copy(id = "ny_${System.currentTimeMillis()}_${Random.nextInt(999)}")
-        player.inventory.add(newUnit)
-        return newUnit
+    fun summonFive(player: PlayerData): List<AnimeUnit>? {
+        if (player.fireworkTokens < MULTI_COST) return null
+        player.fireworkTokens -= MULTI_COST
+        return List(5) { summonOne(player, free = true)!! }
     }
 }
