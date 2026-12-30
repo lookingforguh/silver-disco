@@ -245,7 +245,8 @@ canvas.drawText(rates, w / 2f - paint.measureText(rates) / 2f, 225f, paint)
 if (summoned.isNotEmpty()) {
 val cardW = 200f
 var startX = w / 2f - (summoned.size * (cardW + 18f)) / 2f + 9f
-for (u in summoned) {
+for (item in summoned) {
+    val u = item as AnimeUnit
 val r = RectF(startX, 255f, startX + cardW, 465f)
 paint.color = u.rarity.bgDark
 canvas.drawRect(r, paint)
