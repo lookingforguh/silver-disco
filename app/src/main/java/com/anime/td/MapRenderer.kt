@@ -225,7 +225,7 @@ btnTrait.set(w * 0.54f, h - 98f, w - 45f, h - 32f)
 drawButton(canvas, btnEvo, if (unit.evoStage < 2) "EVOLUIR ($gCost Ouro + $sCost Shards)" else "FORMA MÁXIMA DESPERTA", Color.parseColor("#D97706"), true)
 drawButton(canvas, btnTrait, "ROLETAR TRAÇO (1 Trait Token)", Color.parseColor("#7C3AED"), true)
 }
-fun drawBanner(canvas: Canvas, w: Float, h: Float, summoned: List, btn1: RectF, btn5: RectF) {
+fun drawBanner(canvas: Canvas, w: Float, h: Float, summoned: List<AnimeUnit>, btn1: RectF, btn5: RectF) {
 paint.style = Paint.Style.FILL
 paint.color = Color.parseColor("#1E1B4B")
 canvas.drawRect(35f, 125f, w - 35f, h - 25f, paint)
